@@ -27,7 +27,7 @@
     -webkit-tap-highlight-color: transparent;
     transition: transform .35s cubic-bezier(.34, 1.56, .64, 1);
   }
-  .liquid-fab:hover  { transform: scale(1.08); }
+  @media (hover: hover) { .liquid-fab:hover { transform: scale(1.08); } }
   .liquid-fab:active { transform: scale(.92); transition-duration: .12s; }
   .liquid-fab:focus-visible { outline: 2px solid #fff; outline-offset: 6px; border-radius: 50%; }
 
@@ -473,6 +473,7 @@
   };
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lowPower = matchMedia('(pointer: coarse)').matches;   // celular/tablet
   let uid = 0;
 
   function mount(btn) {
@@ -806,9 +807,26 @@
         }
       }
 
-      if (!reduceMotion) requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+
+    // só anima o que está na tela; no celular desenha 1 quadro sim, 1 não (30fps)
+    let visible = true, running = false, odd = false;
+    const tick = now => {
+      if (!visible) { running = false; return; }
+      odd = !odd;
+      if (reduceMotion || !lowPower || odd) frame(now);
+      if (reduceMotion) { running = false; return; }
+      requestAnimationFrame(tick);
+    };
+    const start = () => {
+      if (running) return;
+      running = true; last = performance.now();
+      requestAnimationFrame(tick);
+    };
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) start(); }, { rootMargin: '80px' }).observe(btn);
+    }
+    start();
   }
 
   window.LiquidFab = {
