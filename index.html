@@ -538,6 +538,9 @@
     btn.prepend(svg);
     const rings = svg.querySelectorAll('.ring');
     const glow = svg.querySelector('.glow');
+    if (lowPower) glow.remove();   // blur grande é o filtro mais caro; no celular fica sem o brilho
+    const gooG = svg.querySelector(`[filter="url(#${id}goo)"]`);
+    let gooOn = true;
     const drops = svg.querySelectorAll('.drop');
     const shapePaths = [svg.querySelector('.body'), svg.querySelector('.shine')];
     const hat = svg.querySelector('.hat');
@@ -722,10 +725,14 @@
         if (top) {
           const tx = offX, ty = top.y, tr = Math.max(-.6, Math.min(.6, top.ang)) * .75 + tilt * .6;
           if (!H.init) { H.x = tx; H.y = ty; H.r = tr; H.init = true; }
-          const s2 = dt / 1000, K = 520, C = 22;
-          H.vx += ((tx - H.x) * K - H.vx * C) * s2; H.x += H.vx * s2;
-          H.vy += ((ty - H.y) * K - H.vy * C) * s2; H.y += H.vy * s2;
-          H.vr += ((tr - H.r) * K - H.vr * C) * s2; H.r += H.vr * s2;
+          // passos fixos de 1/240s: com dt grande (celular travando) a mola explodia e o chapéu voava
+          const K = 520, C = 22, STEP = 1 / 240;
+          for (let left = dt / 1000; left > 0; left -= STEP) {
+            const s2 = Math.min(left, STEP);
+            H.vx += ((tx - H.x) * K - H.vx * C) * s2; H.x += H.vx * s2;
+            H.vy += ((ty - H.y) * K - H.vy * C) * s2; H.y += H.vy * s2;
+            H.vr += ((tr - H.r) * K - H.vr * C) * s2; H.r += H.vr * s2;
+          }
           hat.setAttribute('transform', `translate(${H.x.toFixed(2)} ${H.y.toFixed(2)}) rotate(${(H.r * 57.3).toFixed(2)})`);
           // tiras balançando: vento leve + reação aos movimentos da cabeça
           const sw = Math.sin(t * 2.3) * 1.2 + Math.sin(t * 3.7 + 1) * .6 - H.vx * .03 - H.vr * 3 + H.vy * .012;
@@ -736,6 +743,11 @@
             if (k === 1) tie.setAttribute('d', `M19.4.4C22.2 4.6 ${f2(20.8 + sw * .8)} 9.6 ${f2(23.4 + sw * 1.4)} 15.2`);
           });
         }
+      }
+      // filtro "goo" só serve pras gotas: liga só quando está pensando
+      if ((P.think > .01) !== gooOn) {
+        gooOn = !gooOn;
+        if (gooOn) gooG.setAttribute('filter', `url(#${id}goo)`); else gooG.removeAttribute('filter');
       }
       glow.setAttribute('d', d);
       glow.setAttribute('transform', `translate(0 4) scale(${(1.02 + lv * .12 + tk * .06).toFixed(3)})`);
@@ -809,12 +821,11 @@
 
     }
 
-    // só anima o que está na tela; no celular desenha 1 quadro sim, 1 não (30fps)
-    let visible = true, running = false, odd = false;
+    // só anima o que está na tela
+    let visible = true, running = false;
     const tick = now => {
       if (!visible) { running = false; return; }
-      odd = !odd;
-      if (reduceMotion || !lowPower || odd) frame(now);
+      frame(now);
       if (reduceMotion) { running = false; return; }
       requestAnimationFrame(tick);
     };
@@ -834,6 +845,7 @@
     setLevel(el, v) { el._ext = { v: Math.max(0, Math.min(1, v)), t: performance.now() }; },
     react(el, name) { el._react && el._react(name); },
     setSound(on) { soundOn = !!on; if (master) master.gain.value = on ? VOLUME : 0; },
+    mount,   // monta um botão criado depois do carregamento da página
   };
 
   document.querySelectorAll('.liquid-fab').forEach(mount);
@@ -850,6 +862,21 @@ document.querySelectorAll('.states button[data-set]').forEach(b => {
   b.addEventListener('click', () => {
     document.querySelectorAll('.states button[data-set]').forEach(x => x.setAttribute('aria-pressed', x === b));
     document.querySelectorAll('.liquid-fab').forEach(f => LiquidFab.setState(f, b.dataset.set));
+  });
+});
+// clicar numa opção troca o flutuante do canto pelo mesmo rosto/chapéu
+document.querySelectorAll('.option .liquid-fab').forEach(opt => {
+  opt.addEventListener('click', () => {
+    const old = document.querySelector('.liquid-fab--fixed');
+    const fab = document.createElement('button');
+    fab.className = old.className;
+    fab.setAttribute('aria-label', old.getAttribute('aria-label'));
+    fab.dataset.sound = 'reacoes';
+    fab.dataset.state = old.dataset.state;
+    if (opt.dataset.face) fab.dataset.face = opt.dataset.face;
+    if (opt.dataset.hat) fab.dataset.hat = opt.dataset.hat;
+    old.replaceWith(fab);   // o antigo para de animar sozinho: sai da tela e o observer desliga
+    LiquidFab.mount(fab);
   });
 });
 </script>
